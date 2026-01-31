@@ -1,6 +1,6 @@
 // src/routes/index.tsx
 import { createFileRoute } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   Card,
@@ -19,6 +19,8 @@ import {
   TrendingUp,
   AlertTriangle,
   HardDriveIcon,
+  Pause,
+  Play,
 } from 'lucide-react';
 import {
   AreaChart,
@@ -33,7 +35,7 @@ import {
 import { AppPageHeader } from '@/components/app-page-header';
 import { dashboardService } from '@/services/dashboard.service';
 import { LiquidGaugeProgress } from '@/components/liquid-gauge-progress';
-import { adjustColorBrightness } from '@/lib/utils';
+import { adjustColorBrightness, getReadableTextColor } from '@/lib/utils';
 import { LoadingState } from '@/components/loading-state';
 import { EmptyState } from '@/components/empty-state';
 import { formatDate } from 'date-fns';
@@ -60,16 +62,6 @@ const getCategoryFromIndex = (
   );
   return range || ranges[0];
 };
-
-function buildCategoryCardGradient(color: string) {
-  const light = adjustColorBrightness(color, 35);
-  const mid = adjustColorBrightness(color, 10);
-  const dark = adjustColorBrightness(color, -20);
-
-  return {
-    background: `linear-gradient(160deg, ${light}, ${mid}, ${dark})`,
-  };
-}
 
 // ---------- Custom Tooltip ----------
 interface CustomTooltipProps {
@@ -123,6 +115,8 @@ const ChartGradientDefs = () => (
 
 function AppComponent() {
   const [currentSlide, setCurrentSlide] = useState(0);
+  const [isAutoPlaying, setIsAutoPlaying] = useState(true);
+  const AUTO_SLIDE_INTERVAL = 5000; // 5 seconds
 
   const {
     data: dashboardData,
@@ -136,6 +130,17 @@ function AppComponent() {
     },
     refetchInterval: 30000,
   });
+
+  // Auto-slide effect
+  useEffect(() => {
+    if (!isAutoPlaying || !dashboardData?.devices?.length) return;
+
+    const interval = setInterval(() => {
+      setCurrentSlide((prev) => (prev + 1) % dashboardData.devices.length);
+    }, AUTO_SLIDE_INTERVAL);
+
+    return () => clearInterval(interval);
+  }, [isAutoPlaying, dashboardData?.devices?.length]);
 
   if (isLoading) {
     return (
@@ -195,10 +200,19 @@ function AppComponent() {
     (p) => p.type === 'ENVIRONMENT',
   );
 
-  const nextSlide = () =>
+  const nextSlide = () => {
     setCurrentSlide((prev) => (prev + 1) % devices.length);
-  const prevSlide = () =>
+    setIsAutoPlaying(false); // Pause auto-play when manually navigating
+  };
+
+  const prevSlide = () => {
     setCurrentSlide((prev) => (prev - 1 + devices.length) % devices.length);
+    setIsAutoPlaying(false); // Pause auto-play when manually navigating
+  };
+
+  const toggleAutoPlay = () => {
+    setIsAutoPlaying((prev) => !prev);
+  };
 
   // Format chart data — trendData is now always PM2.5
   const chartData = slideData.trendData.map((item) => ({
@@ -351,6 +365,17 @@ function AppComponent() {
 
               <div className="flex items-center gap-3">
                 <button
+                  onClick={toggleAutoPlay}
+                  className="rounded-lg border border-gray-200 bg-white/80 p-2 backdrop-blur-sm transition-all hover:bg-white hover:shadow-md"
+                  title={isAutoPlaying ? 'Pause auto-play' : 'Resume auto-play'}
+                >
+                  {isAutoPlaying ? (
+                    <Pause className="h-4 w-4 text-gray-600" />
+                  ) : (
+                    <Play className="h-4 w-4 text-gray-600" />
+                  )}
+                </button>
+                <button
                   onClick={prevSlide}
                   className="rounded-lg border border-gray-200 bg-white/80 p-2 backdrop-blur-sm transition-all hover:bg-white hover:shadow-md"
                 >
@@ -360,7 +385,10 @@ function AppComponent() {
                   {devices.map((_, idx) => (
                     <button
                       key={idx}
-                      onClick={() => setCurrentSlide(idx)}
+                      onClick={() => {
+                        setCurrentSlide(idx);
+                        setIsAutoPlaying(false);
+                      }}
                       className={`h-1.5 rounded-full transition-all ${
                         idx === currentSlide
                           ? 'w-6 bg-gray-900'
@@ -467,16 +495,66 @@ function AppComponent() {
               .animate-gradient-shift {
                 animation: gradient-shift 15s ease-in-out infinite;
               }
+
+              .category-card {
+                background: linear-gradient(
+                  160deg,
+                  var(--light-color),
+                  var(--mid-color),
+                  var(--dark-color)
+                );
+                transition: 
+                  --light-color 1s ease-in-out,
+                  --mid-color 1s ease-in-out,
+                  --dark-color 1s ease-in-out,
+                  background 1s ease-in-out;
+              }
+
+              @property --light-color {
+                syntax: '<color>';
+                inherits: false;
+                initial-value: #e0e7ff;
+              }
+
+              @property --mid-color {
+                syntax: '<color>';
+                inherits: false;
+                initial-value: #c7d2fe;
+              }
+
+              @property --dark-color {
+                syntax: '<color>';
+                inherits: false;
+                initial-value: #a5b4fc;
+              }
+
+              .category-text {
+                color: var(--category-color);
+                transition: color 1s ease-in-out;
+              }
             `}</style>
           </Card>
         </div>
 
         <div>
           <Card
-            className="relative flex h-full flex-col overflow-hidden transition-colors duration-700"
-            style={buildCategoryCardGradient(currentCategory.color)}
+            className="category-card relative flex h-full flex-col overflow-hidden"
+            style={
+              {
+                '--category-color': currentCategory.color,
+                '--light-color': adjustColorBrightness(
+                  currentCategory.color,
+                  45,
+                ),
+                '--mid-color': adjustColorBrightness(currentCategory.color, 35),
+                '--dark-color': adjustColorBrightness(
+                  currentCategory.color,
+                  20,
+                ),
+              } as React.CSSProperties
+            }
           >
-            <div className="absolute inset-0 bg-white/75" />
+            <div className="absolute inset-0 bg-white/85" />
 
             <CardHeader className="relative z-10">
               <CardTitle className="text-base">Overall Air Quality</CardTitle>
@@ -492,10 +570,7 @@ function AppComponent() {
               />
 
               <div className="mt-1 text-center">
-                <div
-                  className="text-sm font-semibold"
-                  style={{ color: currentCategory.color }}
-                >
+                <div className="category-text text-sm font-semibold">
                   {currentCategory.category}
                 </div>
               </div>
@@ -696,7 +771,10 @@ function AppComponent() {
                           <span
                             key={cat.category}
                             className="rounded px-2 py-1 text-xs font-medium text-white"
-                            style={{ backgroundColor: cat.color }}
+                            style={{
+                              backgroundColor: cat.color,
+                              color: getReadableTextColor(cat.color),
+                            }}
                           >
                             {cat.category}: {cat.count}
                           </span>
