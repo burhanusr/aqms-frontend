@@ -3,7 +3,7 @@ import axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios';
 export class ApiClient {
   private axiosInstance: AxiosInstance;
 
-  constructor(baseURL: string = 'http://localhost:8000/api') {
+  constructor(baseURL: string = import.meta.env.VITE_API_URL) {
     this.axiosInstance = axios.create({
       baseURL,
       headers: {
